@@ -2,31 +2,93 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Winston at the Beach — High-Fidelity 3D Diorama</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Winston at the Beach — 3D Diorama</title>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { overflow: hidden; font-family: system-ui, -apple-system, sans-serif; background: #c5e2f5; }
-    #hud {
-      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
-      display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
-      padding: 10px 14px; border-radius: 999px;
-      background: rgba(18, 24, 34, 0.78); backdrop-filter: blur(10px);
-      color: #fff; box-shadow: 0 10px 30px rgba(0,0,0,0.25);
-      max-width: 94vw;
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      width: 100%; height: 100dvh; overflow: hidden;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #c5e2f5; touch-action: none;
     }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+
+    /* Auto-fading status hint at top */
+    #status {
+      position: fixed;
+      top: calc(12px + env(safe-area-inset-top));
+      left: 50%; transform: translateX(-50%);
+      padding: 6px 12px; border-radius: 999px;
+      background: rgba(16, 22, 32, 0.68); backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      color: #fff; font-size: 12px; font-weight: 500;
+      white-space: nowrap; pointer-events: none;
+      transition: opacity 0.45s ease;
+    }
+    #status.fade { opacity: 0; }
+
+    /* Compact, minimizable bottom HUD */
+    #hud-wrap {
+      position: fixed;
+      bottom: calc(12px + env(safe-area-inset-bottom));
+      left: 50%; transform: translateX(-50%);
+      display: flex; flex-direction: column; align-items: center; gap: 6px;
+      width: max-content; max-width: calc(100vw - 20px);
+      z-index: 10;
+    }
+
+    /* Always-accessible tiny pill row when minimized (or header when open) */
+    #hud-bar {
+      display: flex; align-items: center; gap: 6px;
+      padding: 5px 8px; border-radius: 999px;
+      background: rgba(16, 22, 32, 0.78); backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.24);
+    }
+
+    /* Expandable drawer */
+    #hud-drawer {
+      display: flex; flex-direction: column; gap: 6px;
+      padding: 8px 10px; border-radius: 16px;
+      background: rgba(16, 22, 32, 0.80); backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+      max-width: calc(100vw - 20px);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    #hud-wrap.collapsed #hud-drawer {
+      display: none;
+    }
+
+    .hud-row {
+      display: flex; align-items: center; justify-content: center;
+      gap: 5px; flex-wrap: wrap;
+    }
+    .hud-divider {
+      width: 1px; height: 16px; background: rgba(255, 255, 255, 0.16); margin: 0 2px;
+    }
+
     button {
-      border: none; border-radius: 999px; padding: 8px 14px; cursor: pointer;
-      background: rgba(255,255,255,0.14); color: #fff; font-weight: 600; font-size: 13px;
+      border: none; border-radius: 999px;
+      padding: 6px 11px; cursor: pointer;
+      background: rgba(255, 255, 255, 0.13); color: #f4f7fb;
+      font-weight: 600; font-size: 12px; line-height: 1.1;
+      white-space: nowrap;
       transition: background 0.15s, transform 0.1s;
     }
-    button:hover { background: rgba(255,255,255,0.28); }
-    button:active { transform: scale(0.97); }
+    button:hover { background: rgba(255, 255, 255, 0.25); }
+    button:active { transform: scale(0.96); }
     button.active { background: #f4a261; color: #161616; }
-    #status {
-      position: fixed; top: 16px; left: 16px; padding: 8px 14px; border-radius: 10px;
-      background: rgba(18, 24, 34, 0.74); backdrop-filter: blur(6px);
-      color: #fff; font-size: 13px;
+    button.pill-toggle {
+      background: rgba(255, 255, 255, 0.18);
+      padding: 6px 12px;
+    }
+
+    /* Extra-compact sizing on small phones */
+    @media (max-width: 640px) {
+      #hud-drawer { padding: 7px 8px; gap: 5px; border-radius: 14px; }
+      button { padding: 6px 9px; font-size: 11.5px; }
+      .hud-divider { display: none; }
     }
   </style>
   <script type="importmap">
@@ -39,16 +101,31 @@
   </script>
 </head>
 <body>
-  <div id="status">Loading high-fidelity Winston diorama...</div>
-  <div id="hud">
-    <button id="btn-normal" class="active">Normal Dig</button>
-    <button id="btn-turbo">Turbo Dig</button>
-    <button id="btn-pause">Pause</button>
-    <button id="btn-sand" class="active">Sand: Heavy</button>
-    <button id="btn-video">Video Angle</button>
-    <button id="btn-side">Side Profile</button>
-    <button id="btn-face">Face Close-Up</button>
-    <button id="btn-sunset">Golden Hour</button>
+  <div id="status">Loading Winston...</div>
+
+  <div id="hud-wrap">
+    <div id="hud-drawer">
+      <div class="hud-row">
+        <button id="btn-normal" class="active">Normal</button>
+        <button id="btn-turbo">Turbo</button>
+        <button id="btn-pause">Pause</button>
+        <span class="hud-divider"></span>
+        <button id="btn-sand" class="active">Sand: Heavy</button>
+        <button id="btn-reset-sand">Reset Sand</button>
+      </div>
+      <div class="hud-row">
+        <button id="btn-video" class="active">Video</button>
+        <button id="btn-side">Side</button>
+        <button id="btn-face">Face</button>
+        <span class="hud-divider"></span>
+        <button id="btn-sunset">Golden Hour</button>
+      </div>
+    </div>
+
+    <div id="hud-bar">
+      <button id="btn-quick-play" aria-label="Pause or play digging">❚❚</button>
+      <button id="btn-toggle-hud" class="pill-toggle">Controls ▴</button>
+    </div>
   </div>
 
   <script type="module">
@@ -58,44 +135,123 @@
     import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
     const statusEl = document.getElementById('status');
+    const hudWrap  = document.getElementById('hud-wrap');
+    const toggleBtn = document.getElementById('btn-toggle-hud');
+    const quickPlayBtn = document.getElementById('btn-quick-play');
 
-    // --- Scene & Coastal Sky ---
+    // Auto-collapse controls on mobile so Winston is completely unobstructed
+    let hudCollapsed = window.innerWidth <= 640;
+    function syncHudState() {
+      hudWrap.classList.toggle('collapsed', hudCollapsed);
+      toggleBtn.textContent = hudCollapsed ? 'Controls ▴' : 'Hide ▾';
+    }
+    syncHudState();
+    toggleBtn.onclick = () => {
+      hudCollapsed = !hudCollapsed;
+      syncHudState();
+    };
+
+    const isMobile = () => window.innerWidth <= 640;
+    const isPortrait = () => window.innerHeight > window.innerWidth;
+
+    // --- Scene & Coastal Sky Dome ---
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xc8e4f7);
-    scene.fog = new THREE.Fog(0xc8e4f7, 7.5, 22);
+    scene.background = new THREE.Color(0xc2e1f5);
+    scene.fog = new THREE.FogExp2(0xc8e3f4, 0.042);
 
-    const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.05, 100);
-    camera.position.set(0.18, 0.92, 1.65);
+    const camera = new THREE.PerspectiveCamera(
+      isPortrait() ? 46 : 39,
+      window.innerWidth / window.innerHeight,
+      0.05,
+      120
+    );
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.02;
+    renderer.toneMappingExposure = 1.04;
     document.body.appendChild(renderer.domElement);
+
+    // Coastal gradient sky dome (zenith blue -> soft misty horizon)
+    const skyGeo = new THREE.SphereGeometry(55, 32, 20);
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        uTop:     { value: new THREE.Color(0x69aee0) },
+        uHorizon: { value: new THREE.Color(0xdceef9) },
+        uBottom:  { value: new THREE.Color(0x98c2d4) },
+      },
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vWorldPos;
+        uniform vec3 uTop;
+        uniform vec3 uHorizon;
+        uniform vec3 uBottom;
+        void main() {
+          float h = normalize(vWorldPos).y;
+          vec3 col = h >= 0.0
+            ? mix(uHorizon, uTop, pow(clamp(h, 0.0, 1.0), 0.55))
+            : mix(uHorizon, uBottom, clamp(-h * 3.0, 0.0, 1.0));
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    scene.add(new THREE.Mesh(skyGeo, skyMat));
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environmentIntensity = 0.45;
+    scene.environmentIntensity = 0.52;
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.07;
-    controls.target.set(0.14, 0.24, 0.0);
     controls.maxPolarAngle = Math.PI * 0.485;
     controls.minDistance = 0.65;
-    controls.maxDistance = 6.5;
+    controls.maxDistance = 6.8;
 
-    // --- Beach Sunlight + Sky Bounce ---
-    const hemi = new THREE.HemisphereLight(0xdff2ff, 0xc9b392, 0.95);
+    // Responsive camera presets (pulls back slightly on portrait phones so Winston sits cleanly above HUD)
+    const CAM_PRESETS = {
+      video: { pos: [0.18, 0.90, 1.62], target: [0.14, 0.22, 0.0] },
+      side:  { pos: [0.06, 0.52, 2.02], target: [0.05, 0.28, 0.0] },
+      face:  { pos: [1.18, 0.46, 0.72], target: [0.46, 0.16, 0.0] },
+    };
+
+    function getFramedPreset(key) {
+      const p = CAM_PRESETS[key];
+      const target = new THREE.Vector3(...p.target);
+      const pos = new THREE.Vector3(...p.pos);
+      if (isPortrait()) {
+        // Pull back ~35% on tall narrow phone screens and nudge target down so dog sits in upper-middle
+        const offset = pos.clone().sub(target).multiplyScalar(1.36);
+        target.y -= 0.06;
+        pos.copy(target).add(offset);
+      }
+      return { pos, target };
+    }
+
+    const initView = getFramedPreset('video');
+    camera.position.copy(initView.pos);
+    controls.target.copy(initView.target);
+
+    // --- Beach Sunlight + Coastal Sky Bounce ---
+    const hemi = new THREE.HemisphereLight(0xe4f4ff, 0xcab493, 0.95);
     scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff5e4, 2.35);
+    const sun = new THREE.DirectionalLight(0xfff5e4, 2.45);
     sun.position.set(3.8, 6.2, 3.2);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(isMobile() ? 1024 : 2048, isMobile() ? 1024 : 2048);
     sun.shadow.camera.near = 0.5;
     sun.shadow.camera.far = 16;
     sun.shadow.camera.left = -3.2;
@@ -106,42 +262,302 @@
     sun.shadow.normalBias = 0.015;
     scene.add(sun);
 
-    // --- Animated Ocean Plane ---
-    const oceanGeo = new THREE.PlaneGeometry(56, 56, 48, 48);
+    // Soft cool ocean fill light from the back so shadows never look muddy
+    const rimLight = new THREE.DirectionalLight(0xaad9f5, 0.55);
+    rimLight.position.set(-4.0, 2.5, -3.5);
+    scene.add(rimLight);
+
+    // --- Animated Coastal Ocean Plane ---
+    const oceanGeo = new THREE.PlaneGeometry(72, 72, 56, 56);
     oceanGeo.rotateX(-Math.PI / 2);
     const oceanMat = new THREE.MeshStandardMaterial({
-      color: 0x2f7d94, roughness: 0.22, metalness: 0.12
+      color: 0x2c7a91, roughness: 0.18, metalness: 0.18
     });
     const ocean = new THREE.Mesh(oceanGeo, oceanMat);
-    ocean.position.y = -0.26;
+    ocean.position.y = -0.22;
     scene.add(ocean);
     const oceanPos = oceanGeo.attributes.position;
     const oceanBaseY = new Float32Array(oceanPos.count);
     for (let i = 0; i < oceanPos.count; i++) oceanBaseY[i] = oceanPos.getY(i);
 
-    // Approximate beach heightfield (matches Blender terrain for realistic sand landing/bounce)
+    // =========================================================================
+    // LIVE DEFORMABLE BEACH ENGINE (Anti-Clipping + Dynamic Excavation)
+    // =========================================================================
+    const HGRID_RES = 64;
+    const HGRID_HALF = 2.8;
+    const liveHeightGrid = new Float32Array(HGRID_RES * HGRID_RES);
+    let hasHeightGrid = false;
+
+    function gridIndex(wx, wz) {
+      const gx = Math.max(0, Math.min(HGRID_RES - 1, Math.floor(((wx + HGRID_HALF) / (HGRID_HALF * 2)) * HGRID_RES)));
+      const gz = Math.max(0, Math.min(HGRID_RES - 1, Math.floor(((wz + HGRID_HALF) / (HGRID_HALF * 2)) * HGRID_RES)));
+      return gz * HGRID_RES + gx;
+    }
+
     function beachGroundY(x, z) {
+      if (hasHeightGrid) return liveHeightGrid[gridIndex(x, z)];
       const r = Math.hypot(x - 0.44, z);
-      const crater = -0.34 * Math.exp(-Math.pow(r / 0.30, 2.2));
-      const rim = 0.09 * Math.exp(-Math.pow((r - 0.44) / 0.22, 2));
-      const mound = 0.08 * Math.exp(-(Math.pow((x + 0.05) / 0.28, 2) + Math.pow(z / 0.26, 2)));
-      return crater + rim + mound;
+      return -0.34 * Math.exp(-Math.pow(r / 0.29, 2.2)) + 0.07 * Math.exp(-Math.pow((r - 0.44) / 0.21, 2));
+    }
+
+    const sandSim = {
+      ready: false,
+      mesh: null, geo: null, posAttr: null, colAttr: null,
+      baseLocal: null,
+      localUpStep: new THREE.Vector3(0, 1, 0),
+      worldX: null, worldY: null, worldZ: null,
+      activeIndices: [],
+      baseRelief: null, digDelta: null, printDelta: null,
+      frameCounter: 0,
+    };
+
+    function initDeformableBeach(beachMesh) {
+      beachMesh.updateMatrixWorld(true);
+      const geo = beachMesh.geometry;
+      const posAttr = geo.attributes.position;
+      const count = posAttr.count;
+
+      const baseLocal = new Float32Array(posAttr.array);
+      const worldX = new Float32Array(count);
+      const worldY = new Float32Array(count);
+      const worldZ = new Float32Array(count);
+      const baseRelief = new Float32Array(count);
+      const digDelta = new Float32Array(count);
+      const printDelta = new Float32Array(count);
+      const colors = new Float32Array(count * 3).fill(1.0);
+
+      const invMat = new THREE.Matrix4().copy(beachMesh.matrixWorld).invert();
+      const p0 = new THREE.Vector3(0, 0, 0).applyMatrix4(invMat);
+      const p1 = new THREE.Vector3(0, 1, 0).applyMatrix4(invMat);
+      sandSim.localUpStep.copy(p1).sub(p0);
+
+      const v = new THREE.Vector3();
+      const activeIndices = [];
+
+      for (let i = 0; i < count; i++) {
+        v.set(baseLocal[i * 3], baseLocal[i * 3 + 1], baseLocal[i * 3 + 2]).applyMatrix4(beachMesh.matrixWorld);
+        worldX[i] = v.x;
+        worldY[i] = v.y;
+        worldZ[i] = v.z;
+        liveHeightGrid[gridIndex(v.x, v.z)] = v.y;
+
+        const corridor = Math.exp(-(Math.pow((v.x + 0.04) / 0.42, 2) + Math.pow(v.z / 0.28, 2)));
+        const hindPadL = Math.exp(-(Math.pow((v.x + 0.30) / 0.16, 2) + Math.pow((v.z + 0.10) / 0.15, 2)));
+        const hindPadR = Math.exp(-(Math.pow((v.x + 0.30) / 0.16, 2) + Math.pow((v.z - 0.10) / 0.15, 2)));
+        baseRelief[i] = -0.068 * corridor - 0.028 * (hindPadL + hindPadR);
+
+        if (Math.hypot(v.x - 0.08, v.z) < 1.55) {
+          activeIndices.push(i);
+        }
+      }
+
+      hasHeightGrid = true;
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      const mats = Array.isArray(beachMesh.material) ? beachMesh.material : [beachMesh.material];
+      mats.forEach((m) => { if (m) { m.vertexColors = true; m.needsUpdate = true; } });
+
+      sandSim.mesh = beachMesh;
+      sandSim.geo = geo;
+      sandSim.posAttr = posAttr;
+      sandSim.colAttr = geo.attributes.color;
+      sandSim.baseLocal = baseLocal;
+      sandSim.worldX = worldX;
+      sandSim.worldY = worldY;
+      sandSim.worldZ = worldZ;
+      sandSim.activeIndices = activeIndices;
+      sandSim.baseRelief = baseRelief;
+      sandSim.digDelta = digDelta;
+      sandSim.printDelta = printDelta;
+      sandSim.ready = true;
+    }
+
+    function resetSandDeformation() {
+      if (!sandSim.ready) return;
+      sandSim.digDelta.fill(0);
+      sandSim.printDelta.fill(0);
+      stepSandDeformation(0, 0, 0, true);
+    }
+
+    const bones = {};
+    const pawTipL  = new THREE.Vector3(0.35, 0.0, -0.10);
+    const pawTipR  = new THREE.Vector3(0.35, 0.0,  0.10);
+    const wristL   = new THREE.Vector3();
+    const wristR   = new THREE.Vector3();
+    const elbowL   = new THREE.Vector3();
+    const elbowR   = new THREE.Vector3();
+    const hindTipL = new THREE.Vector3(-0.30, 0.0, -0.10);
+    const hindTipR = new THREE.Vector3(-0.30, 0.0,  0.10);
+    const hockL    = new THREE.Vector3();
+    const hockR    = new THREE.Vector3();
+    const snoutTip = new THREE.Vector3();
+    const limbPressers = [];
+
+    function getBoneLocalOffset(bone, yLen, out) {
+      if (!bone) return out;
+      return out.set(0, yLen, 0).applyMatrix4(bone.matrixWorld);
+    }
+
+    function updateTrackedBones() {
+      if (bones.FrontPaw_L) {
+        bones.FrontPaw_L.getWorldPosition(wristL);
+        getBoneLocalOffset(bones.FrontPaw_L, 0.102, pawTipL);
+      }
+      if (bones.FrontPaw_R) {
+        bones.FrontPaw_R.getWorldPosition(wristR);
+        getBoneLocalOffset(bones.FrontPaw_R, 0.102, pawTipR);
+      }
+      if (bones.Forearm_L) bones.Forearm_L.getWorldPosition(elbowL);
+      if (bones.Forearm_R) bones.Forearm_R.getWorldPosition(elbowR);
+      if (bones.BackPaw_L) {
+        bones.BackPaw_L.getWorldPosition(hockL);
+        getBoneLocalOffset(bones.BackPaw_L, 0.150, hindTipL);
+      }
+      if (bones.BackPaw_R) {
+        bones.BackPaw_R.getWorldPosition(hockR);
+        getBoneLocalOffset(bones.BackPaw_R, 0.150, hindTipR);
+      }
+      if (bones.Head) getBoneLocalOffset(bones.Head, 0.255, snoutTip);
+    }
+
+    function stepSandDeformation(simDt, leftKick, rightKick, forceNormalUpdate = false) {
+      if (!sandSim.ready) return;
+
+      limbPressers.length = 0;
+      if (bones.BackPaw_L) {
+        limbPressers.push({ x: hindTipL.x, y: hindTipL.y, z: hindTipL.z, r: 0.17, clear: 0.020, rim: 0.015 });
+        limbPressers.push({ x: (hindTipL.x + hockL.x) * 0.5, y: (hindTipL.y + hockL.y) * 0.5, z: (hindTipL.z + hockL.z) * 0.5, r: 0.15, clear: 0.045, rim: 0 });
+      }
+      if (bones.BackPaw_R) {
+        limbPressers.push({ x: hindTipR.x, y: hindTipR.y, z: hindTipR.z, r: 0.17, clear: 0.020, rim: 0.015 });
+        limbPressers.push({ x: (hindTipR.x + hockR.x) * 0.5, y: (hindTipR.y + hockR.y) * 0.5, z: (hindTipR.z + hockR.z) * 0.5, r: 0.15, clear: 0.045, rim: 0 });
+      }
+      if (bones.FrontPaw_L) {
+        limbPressers.push({ x: pawTipL.x, y: pawTipL.y, z: pawTipL.z, r: 0.16, clear: 0.024, rim: 0 });
+        limbPressers.push({ x: wristL.x,  y: wristL.y,  z: wristL.z,  r: 0.16, clear: 0.048, rim: 0 });
+      }
+      if (bones.FrontPaw_R) {
+        limbPressers.push({ x: pawTipR.x, y: pawTipR.y, z: pawTipR.z, r: 0.16, clear: 0.024, rim: 0 });
+        limbPressers.push({ x: wristR.x,  y: wristR.y,  z: wristR.z,  r: 0.16, clear: 0.048, rim: 0 });
+      }
+      if (bones.Forearm_L && bones.FrontPaw_L) {
+        limbPressers.push({ x: (elbowL.x + wristL.x) * 0.5, y: (elbowL.y + wristL.y) * 0.5, z: (elbowL.z + wristL.z) * 0.5, r: 0.16, clear: 0.055, rim: 0 });
+      }
+      if (bones.Forearm_R && bones.FrontPaw_R) {
+        limbPressers.push({ x: (elbowR.x + wristR.x) * 0.5, y: (elbowR.y + wristR.y) * 0.5, z: (elbowR.z + wristR.z) * 0.5, r: 0.16, clear: 0.055, rim: 0 });
+      }
+      if (bones.Head) {
+        limbPressers.push({ x: snoutTip.x, y: snoutTip.y, z: snoutTip.z, r: 0.15, clear: 0.055, rim: 0 });
+      }
+
+      const {
+        activeIndices, worldX, worldY, worldZ, baseLocal, localUpStep,
+        baseRelief, digDelta, printDelta, posAttr, colAttr
+      } = sandSim;
+
+      const totalKick = leftKick + rightKick;
+      const doDig = simDt > 0 && totalKick > 0.02;
+      const upX = localUpStep.x, upY = localUpStep.y, upZ = localUpStep.z;
+
+      for (let k = 0; k < activeIndices.length; k++) {
+        const i = activeIndices[k];
+        const wx = worldX[i], wy = worldY[i], wz = worldZ[i];
+
+        if (doDig) {
+          if (leftKick > 0.05) {
+            const dx = wx - (pawTipL.x + 0.03), dz = wz - pawTipL.z;
+            const d2 = dx * dx + dz * dz;
+            if (d2 < 0.048) digDelta[i] -= 0.055 * leftKick * Math.exp(-d2 / 0.014) * simDt;
+          }
+          if (rightKick > 0.05) {
+            const dx = wx - (pawTipR.x + 0.03), dz = wz - pawTipR.z;
+            const d2 = dx * dx + dz * dz;
+            if (d2 < 0.048) digDelta[i] -= 0.055 * rightKick * Math.exp(-d2 / 0.014) * simDt;
+          }
+
+          const mx1 = (wx + 0.44) / 0.34, mz1 = wz / 0.24;
+          const pileCenter = Math.exp(-(mx1 * mx1 + mz1 * mz1));
+          const mx2 = (wx + 0.14) / 0.36, mz2 = (Math.abs(wz) - 0.38) / 0.22;
+          const pileSides = Math.exp(-(mx2 * mx2 + mz2 * mz2));
+
+          const deposit = (0.55 * pileCenter + 0.85 * pileSides) * 0.026 * totalKick * simDt;
+          if (deposit > 0.00001) digDelta[i] += deposit;
+          if (digDelta[i] < -0.17) digDelta[i] = -0.17;
+          if (digDelta[i] >  0.13) digDelta[i] =  0.13;
+        }
+
+        let curDelta = baseRelief[i] + digDelta[i] + printDelta[i];
+        let curY = wy + curDelta;
+
+        for (let p = 0; p < limbPressers.length; p++) {
+          const pr = limbPressers[p];
+          const dx = wx - pr.x, dz = wz - pr.z;
+          const d2 = dx * dx + dz * dz;
+          const outerR = pr.rim > 0 ? pr.r * 1.65 : pr.r;
+          if (d2 >= outerR * outerR) continue;
+
+          const d = Math.sqrt(d2);
+          if (d < pr.r) {
+            const blend = 0.5 * (1.0 + Math.cos((d / pr.r) * Math.PI));
+            const targetMaxY = pr.y - pr.clear;
+            if (curY > targetMaxY) {
+              printDelta[i] = Math.max(-0.18, printDelta[i] - (curY - targetMaxY) * (0.28 + 0.72 * blend));
+              curDelta = baseRelief[i] + digDelta[i] + printDelta[i];
+              curY = wy + curDelta;
+            }
+          } else if (pr.rim > 0) {
+            const ringBump = pr.rim * Math.sin(((d - pr.r) / (outerR - pr.r)) * Math.PI);
+            if (printDelta[i] < ringBump) {
+              printDelta[i] += (ringBump - printDelta[i]) * 0.15;
+              curDelta = baseRelief[i] + digDelta[i] + printDelta[i];
+              curY = wy + curDelta;
+            }
+          }
+        }
+
+        posAttr.setXYZ(
+          i,
+          baseLocal[i * 3]     + upX * curDelta,
+          baseLocal[i * 3 + 1] + upY * curDelta,
+          baseLocal[i * 3 + 2] + upZ * curDelta
+        );
+        liveHeightGrid[gridIndex(wx, wz)] = curY;
+
+        const netChange = digDelta[i] + printDelta[i];
+        let cr = 1.0, cg = 1.0, cb = 1.0;
+        if (netChange < 0) {
+          const damp = Math.min(1.0, -netChange / 0.16);
+          cr = 1.0 - 0.26 * damp; cg = 1.0 - 0.30 * damp; cb = 1.0 - 0.35 * damp;
+        } else if (netChange > 0) {
+          const dry = Math.min(1.0, netChange / 0.12);
+          cr = 1.0 + 0.05 * dry; cg = 1.0 + 0.03 * dry; cb = 1.0 - 0.01 * dry;
+        }
+        colAttr.setXYZ(i, cr, cg, cb);
+      }
+
+      posAttr.needsUpdate = true;
+      colAttr.needsUpdate = true;
+
+      sandSim.frameCounter++;
+      const normalStride = isMobile() ? 3 : 2;
+      if (forceNormalUpdate || (simDt > 0 && sandSim.frameCounter % normalStride === 0)) {
+        sandSim.geo.computeVertexNormals();
+      }
     }
 
     // =========================================================================
-    // LAYER 1: Fine High-Velocity Beach Sand Spray (1,400 GPU-shaded grains)
+    // 3-LAYER SAND PARTICLE SYSTEM (Fine Spray + Tumbling Clumps + Dust Plumes)
     // =========================================================================
-    const GRAIN_COUNT = 1400;
-    const grainPos = new Float32Array(GRAIN_COUNT * 3);
-    const grainCol = new Float32Array(GRAIN_COUNT * 3);
-    const grainSize = new Float32Array(GRAIN_COUNT);
+    const GRAIN_COUNT = isMobile() ? 950 : 1400;
+    const grainPos   = new Float32Array(GRAIN_COUNT * 3);
+    const grainCol   = new Float32Array(GRAIN_COUNT * 3);
+    const grainSize  = new Float32Array(GRAIN_COUNT);
     const grainAlpha = new Float32Array(GRAIN_COUNT);
 
     const sandPalette = [
-      new THREE.Color(0xcab99e), // dry light quartz sand
-      new THREE.Color(0xb6a285), // mid beach sand
-      new THREE.Color(0x968166), // damp turned sand
-      new THREE.Color(0x74614b), // deep wet crater sand
+      new THREE.Color(0xcab99e),
+      new THREE.Color(0xb6a285),
+      new THREE.Color(0x968166),
+      new THREE.Color(0x74614b),
     ];
 
     const grains = Array.from({ length: GRAIN_COUNT }, (_, i) => {
@@ -165,31 +581,23 @@
     grainGeo.setAttribute('aAlpha',   new THREE.BufferAttribute(grainAlpha, 1));
 
     const grainMat = new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
+      transparent: true, depthWrite: false,
       uniforms: {
         uPixelRatio: { value: renderer.getPixelRatio() },
         uTint: { value: new THREE.Color(0xffffff) },
       },
       vertexShader: `
-        attribute float aSize;
-        attribute float aAlpha;
-        attribute vec3 aColor;
-        varying float vAlpha;
-        varying vec3 vColor;
-        uniform float uPixelRatio;
+        attribute float aSize; attribute float aAlpha; attribute vec3 aColor;
+        varying float vAlpha; varying vec3 vColor; uniform float uPixelRatio;
         void main() {
-          vAlpha = aAlpha;
-          vColor = aColor;
+          vAlpha = aAlpha; vColor = aColor;
           vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
           gl_PointSize = aSize * uPixelRatio * (310.0 / max(-mvPos.z, 0.25));
           gl_Position = projectionMatrix * mvPos;
         }
       `,
       fragmentShader: `
-        varying float vAlpha;
-        varying vec3 vColor;
-        uniform vec3 uTint;
+        varying float vAlpha; varying vec3 vColor; uniform vec3 uTint;
         void main() {
           if (vAlpha <= 0.01) discard;
           vec2 uv = gl_PointCoord - vec2(0.5);
@@ -197,7 +605,7 @@
           float shade = 0.80 + 0.32 * (0.5 - uv.y);
           gl_FragColor = vec4(vColor * uTint * shade, vAlpha);
         }
-      `
+      `,
     });
     const grainPoints = new THREE.Points(grainGeo, grainMat);
     grainPoints.frustumCulled = false;
@@ -207,27 +615,19 @@
     function emitGrain(origin, sideSign, strength) {
       const g = grains[grainCursor];
       grainCursor = (grainCursor + 1) % GRAIN_COUNT;
-
-      g.active = true;
-      g.age = 0;
-      g.bounced = false;
+      g.active = true; g.age = 0; g.bounced = false;
       g.life = 0.42 + Math.random() * 0.44;
-      g.x = origin.x + (Math.random() - 0.5) * 0.09;
-      g.y = Math.max(origin.y, -0.04) + Math.random() * 0.05;
-      g.z = origin.z + (Math.random() - 0.5) * 0.07;
-
+      g.x = origin.x + (Math.random() - 0.5) * 0.08;
+      g.y = origin.y + 0.01 + Math.random() * 0.04;
+      g.z = origin.z + (Math.random() - 0.5) * 0.06;
       const boost = 0.72 + 0.55 * strength;
       g.vx = -(0.85 + Math.random() * 1.45) * boost;
       g.vy = (0.72 + Math.random() * 1.15) * boost;
-      g.vz = sideSign * (0.10 + Math.random() * 0.44) + (Math.random() - 0.5) * 0.30;
+      g.vz = sideSign * (0.12 + Math.random() * 0.46) + (Math.random() - 0.5) * 0.28;
     }
 
-    // =========================================================================
-    // LAYER 2: Tumbling Damp Sand Clumps (140 3D jagged chunks w/ shadows)
-    // =========================================================================
-    const CLUMP_COUNT = 140;
+    const CLUMP_COUNT = isMobile() ? 100 : 140;
     const clumpGeo = new THREE.IcosahedronGeometry(0.016, 0);
-    // Roughen vertices so each clump looks like a natural chunk of damp sand
     const cPos = clumpGeo.attributes.position;
     for (let i = 0; i < cPos.count; i++) {
       const vx = cPos.getX(i), vy = cPos.getY(i), vz = cPos.getZ(i);
@@ -236,10 +636,11 @@
     }
     clumpGeo.computeVertexNormals();
 
-    const clumpMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff, roughness: 0.96, metalness: 0.0
-    });
-    const clumpMesh = new THREE.InstancedMesh(clumpGeo, clumpMat, CLUMP_COUNT);
+    const clumpMesh = new THREE.InstancedMesh(
+      clumpGeo,
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, metalness: 0.0 }),
+      CLUMP_COUNT
+    );
     clumpMesh.castShadow = true;
     clumpMesh.receiveShadow = true;
     clumpMesh.frustumCulled = false;
@@ -247,27 +648,19 @@
 
     const dummy = new THREE.Object3D();
     const clumpColors = [
-      new THREE.Color(0x7c6850),
-      new THREE.Color(0x948066),
-      new THREE.Color(0xaa9579),
-      new THREE.Color(0x695742),
+      new THREE.Color(0x7c6850), new THREE.Color(0x948066),
+      new THREE.Color(0xaa9579), new THREE.Color(0x695742),
     ];
     const clumps = Array.from({ length: CLUMP_COUNT }, (_, i) => {
       clumpMesh.setColorAt(i, clumpColors[i % clumpColors.length]);
-      dummy.position.set(0, -10, 0);
-      dummy.scale.setScalar(0.0001);
-      dummy.updateMatrix();
+      dummy.position.set(0, -10, 0); dummy.scale.setScalar(0.0001); dummy.updateMatrix();
       clumpMesh.setMatrixAt(i, dummy.matrix);
       return {
         active: false, age: 0, life: 0.7, bounced: false,
         x: 0, y: -10, z: 0, vx: 0, vy: 0, vz: 0,
         rx: 0, ry: 0, rz: 0,
-        vrx: (Math.random() - 0.5) * 14,
-        vry: (Math.random() - 0.5) * 14,
-        vrz: (Math.random() - 0.5) * 14,
-        sx: 0.65 + Math.random() * 1.15,
-        sy: 0.55 + Math.random() * 0.95,
-        sz: 0.65 + Math.random() * 1.10,
+        vrx: (Math.random() - 0.5) * 14, vry: (Math.random() - 0.5) * 14, vrz: (Math.random() - 0.5) * 14,
+        sx: 0.65 + Math.random() * 1.15, sy: 0.55 + Math.random() * 0.95, sz: 0.65 + Math.random() * 1.10,
       };
     });
     clumpMesh.instanceColor.needsUpdate = true;
@@ -277,37 +670,26 @@
     function emitClump(origin, sideSign, strength) {
       const c = clumps[clumpCursor];
       clumpCursor = (clumpCursor + 1) % CLUMP_COUNT;
-
-      c.active = true;
-      c.age = 0;
-      c.bounced = false;
+      c.active = true; c.age = 0; c.bounced = false;
       c.life = 0.55 + Math.random() * 0.45;
-      c.x = origin.x + (Math.random() - 0.5) * 0.08;
-      c.y = Math.max(origin.y, -0.02) + 0.02;
-      c.z = origin.z + (Math.random() - 0.5) * 0.06;
-
+      c.x = origin.x + (Math.random() - 0.5) * 0.07;
+      c.y = origin.y + 0.02;
+      c.z = origin.z + (Math.random() - 0.5) * 0.05;
       const boost = 0.78 + 0.45 * strength;
       c.vx = -(0.70 + Math.random() * 1.15) * boost;
       c.vy = (0.70 + Math.random() * 0.95) * boost;
-      c.vz = sideSign * (0.08 + Math.random() * 0.36) + (Math.random() - 0.5) * 0.22;
-      c.rx = Math.random() * Math.PI;
-      c.ry = Math.random() * Math.PI;
-      c.rz = Math.random() * Math.PI;
+      c.vz = sideSign * (0.10 + Math.random() * 0.38) + (Math.random() - 0.5) * 0.22;
+      c.rx = Math.random() * Math.PI; c.ry = Math.random() * Math.PI; c.rz = Math.random() * Math.PI;
     }
 
-    // =========================================================================
-    // LAYER 3: Sunlit Sand-Dust Plumes (90 soft billowing puffs)
-    // =========================================================================
-    const DUST_COUNT = 90;
-    const dustPos = new Float32Array(DUST_COUNT * 3);
-    const dustCol = new Float32Array(DUST_COUNT * 3);
-    const dustSize = new Float32Array(DUST_COUNT);
+    const DUST_COUNT = isMobile() ? 65 : 90;
+    const dustPos   = new Float32Array(DUST_COUNT * 3);
+    const dustCol   = new Float32Array(DUST_COUNT * 3);
+    const dustSize  = new Float32Array(DUST_COUNT);
     const dustAlpha = new Float32Array(DUST_COUNT);
 
     const dusts = Array.from({ length: DUST_COUNT }, (_, i) => {
-      dustCol[i * 3]     = 0.86;
-      dustCol[i * 3 + 1] = 0.79;
-      dustCol[i * 3 + 2] = 0.67;
+      dustCol[i * 3] = 0.86; dustCol[i * 3 + 1] = 0.79; dustCol[i * 3 + 2] = 0.67;
       dustAlpha[i] = 0;
       return {
         active: false, age: 0, life: 1.0,
@@ -323,40 +705,31 @@
     dustGeo.setAttribute('aAlpha',   new THREE.BufferAttribute(dustAlpha, 1));
 
     const dustMat = new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
+      transparent: true, depthWrite: false,
       uniforms: {
         uPixelRatio: { value: renderer.getPixelRatio() },
         uTint: { value: new THREE.Color(0xffffff) },
       },
       vertexShader: `
-        attribute float aSize;
-        attribute float aAlpha;
-        attribute vec3 aColor;
-        varying float vAlpha;
-        varying vec3 vColor;
-        uniform float uPixelRatio;
+        attribute float aSize; attribute float aAlpha; attribute vec3 aColor;
+        varying float vAlpha; varying vec3 vColor; uniform float uPixelRatio;
         void main() {
-          vAlpha = aAlpha;
-          vColor = aColor;
+          vAlpha = aAlpha; vColor = aColor;
           vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
           gl_PointSize = aSize * uPixelRatio * (290.0 / max(-mvPos.z, 0.3));
           gl_Position = projectionMatrix * mvPos;
         }
       `,
       fragmentShader: `
-        varying float vAlpha;
-        varying vec3 vColor;
-        uniform vec3 uTint;
+        varying float vAlpha; varying vec3 vColor; uniform vec3 uTint;
         void main() {
           if (vAlpha <= 0.005) discard;
           vec2 uv = gl_PointCoord - vec2(0.5);
           float r = length(uv) * 2.0;
           if (r > 1.0) discard;
-          float soft = pow(1.0 - r, 2.3);
-          gl_FragColor = vec4(vColor * uTint, vAlpha * soft);
+          gl_FragColor = vec4(vColor * uTint, vAlpha * pow(1.0 - r, 2.3));
         }
-      `
+      `,
     });
     const dustPoints = new THREE.Points(dustGeo, dustMat);
     dustPoints.frustumCulled = false;
@@ -366,9 +739,7 @@
     function emitDust(origin, sideSign) {
       const d = dusts[dustCursor];
       dustCursor = (dustCursor + 1) % DUST_COUNT;
-
-      d.active = true;
-      d.age = 0;
+      d.active = true; d.age = 0;
       d.life = 0.85 + Math.random() * 0.55;
       d.x = origin.x - 0.04 + (Math.random() - 0.5) * 0.12;
       d.y = Math.max(origin.y, 0.02) + 0.04;
@@ -377,18 +748,15 @@
       d.vy = 0.24 + Math.random() * 0.28;
       d.vz = sideSign * (0.06 + Math.random() * 0.20) + (Math.random() - 0.5) * 0.14;
       d.startSize = 0.14 + Math.random() * 0.08;
-      d.endSize = 0.42 + Math.random() * 0.24;
-      d.maxAlpha = 0.16 + Math.random() * 0.09;
+      d.endSize   = 0.42 + Math.random() * 0.24;
+      d.maxAlpha  = 0.16 + Math.random() * 0.09;
     }
 
     // --- Load Blender High-Fidelity Export ---
-    let mixer = null;
-    let mainAction = null;
-    let pawBoneL = null;
-    let pawBoneR = null;
+    let mixer = null, mainAction = null, gltfRoot = null;
     let digSpeed = 1.0;
+    let lastActiveSpeed = 1.0;
 
-    // Sand intensity presets (defaults to Heavy so it's immediately punchy)
     const sandModes = [
       { label: 'Sand: Heavy',  mult: 1.8 },
       { label: 'Sand: Normal', mult: 1.0 },
@@ -396,18 +764,34 @@
     ];
     let sandModeIdx = 0;
 
+    const trackedBoneNames = new Set([
+      'FrontPaw_L', 'FrontPaw_R', 'Forearm_L', 'Forearm_R',
+      'BackPaw_L', 'BackPaw_R', 'BackShin_L', 'BackShin_R', 'Head'
+    ]);
+
+    let hintTimer = null;
+    function showTransientHint(text) {
+      statusEl.textContent = text;
+      statusEl.classList.remove('fade');
+      clearTimeout(hintTimer);
+      hintTimer = setTimeout(() => statusEl.classList.add('fade'), 3500);
+    }
+
     const loader = new GLTFLoader();
     loader.load(
       './models/winston_beach.glb',
       (gltf) => {
+        gltfRoot = gltf.scene;
+        let beachMesh = null;
+
         gltf.scene.traverse((child) => {
           if (child.isMesh) {
             child.castShadow = true;
             child.receiveShadow = true;
             if (child.isSkinnedMesh) child.frustumCulled = false;
+            if (child.name.includes('Beach')) beachMesh = child;
           }
-          if (child.name === 'FrontPaw_L') pawBoneL = child;
-          if (child.name === 'FrontPaw_R') pawBoneR = child;
+          if (trackedBoneNames.has(child.name)) bones[child.name] = child;
         });
         scene.add(gltf.scene);
 
@@ -415,35 +799,64 @@
           mixer = new THREE.AnimationMixer(gltf.scene);
           mainAction = mixer.clipAction(gltf.animations[0]);
           mainAction.play();
-          for (let i = 1; i < gltf.animations.length; i++) {
-            mixer.clipAction(gltf.animations[i]).play();
-          }
+          for (let i = 1; i < gltf.animations.length; i++) mixer.clipAction(gltf.animations[i]).play();
+          mixer.update(0.001);
         }
-        statusEl.textContent = 'Drag to orbit • Scroll to zoom';
+
+        gltfRoot.updateMatrixWorld(true);
+        if (beachMesh) {
+          initDeformableBeach(beachMesh);
+          updateTrackedBones();
+          stepSandDeformation(0, 0, 0, true);
+        }
+
+        const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+        showTransientHint(isTouch ? 'Drag to orbit • Pinch to zoom' : 'Drag to orbit • Scroll to zoom');
       },
-      undefined,
+      (xhr) => {
+        if (xhr.total > 0) {
+          const pct = Math.min(99, Math.round((xhr.loaded / xhr.total) * 100));
+          statusEl.textContent = `Loading Winston... ${pct}%`;
+        }
+      },
       (err) => {
         console.error(err);
-        statusEl.textContent = 'Could not load ./models/winston_beach.glb — check your models/ folder.';
+        statusEl.classList.remove('fade');
+        statusEl.textContent = 'Could not load ./models/winston_beach.glb';
       }
     );
 
-    // --- Smooth Camera Presets & HUD Controls ---
+    // --- Camera Presets & HUD Actions ---
     let camLerp = null;
-    function moveCamera(pos, target) {
-      camLerp = { pos: new THREE.Vector3(...pos), target: new THREE.Vector3(...target) };
+    const camBtns = {
+      video: document.getElementById('btn-video'),
+      side:  document.getElementById('btn-side'),
+      face:  document.getElementById('btn-face'),
+    };
+    function selectCamera(key) {
+      camLerp = getFramedPreset(key);
+      Object.entries(camBtns).forEach(([k, btn]) => btn.classList.toggle('active', k === key));
     }
-    controls.addEventListener('start', () => { camLerp = null; });
+    controls.addEventListener('start', () => {
+      camLerp = null;
+      statusEl.classList.add('fade');
+    });
 
     const speedBtns = ['btn-normal', 'btn-turbo', 'btn-pause'].map((id) => document.getElementById(id));
     const setSpeed = (val, activeId) => {
       digSpeed = val;
+      if (val > 0) lastActiveSpeed = val;
       speedBtns.forEach((b) => b.classList.toggle('active', b.id === activeId));
+      quickPlayBtn.textContent = val > 0 ? '❚❚' : '▶';
     };
 
     document.getElementById('btn-normal').onclick = () => setSpeed(1.0, 'btn-normal');
     document.getElementById('btn-turbo').onclick  = () => setSpeed(2.2, 'btn-turbo');
     document.getElementById('btn-pause').onclick  = () => setSpeed(0.0, 'btn-pause');
+    quickPlayBtn.onclick = () => {
+      if (digSpeed > 0) setSpeed(0.0, 'btn-pause');
+      else setSpeed(lastActiveSpeed, lastActiveSpeed > 1.5 ? 'btn-turbo' : 'btn-normal');
+    };
 
     const sandBtn = document.getElementById('btn-sand');
     sandBtn.onclick = () => {
@@ -452,9 +865,10 @@
       sandBtn.classList.toggle('active', sandModes[sandModeIdx].mult > 0);
     };
 
-    document.getElementById('btn-video').onclick = () => moveCamera([0.18, 0.92, 1.65], [0.14, 0.24, 0.0]);
-    document.getElementById('btn-side').onclick  = () => moveCamera([0.08, 0.52, 2.05], [0.06, 0.30, 0.0]);
-    document.getElementById('btn-face').onclick  = () => moveCamera([1.22, 0.48, 0.72], [0.46, 0.16, 0.0]);
+    document.getElementById('btn-reset-sand').onclick = () => resetSandDeformation();
+    camBtns.video.onclick = () => selectCamera('video');
+    camBtns.side.onclick  = () => selectCamera('side');
+    camBtns.face.onclick  = () => selectCamera('face');
 
     let goldenHour = false;
     const sunsetBtn = document.getElementById('btn-sunset');
@@ -462,36 +876,40 @@
       goldenHour = !goldenHour;
       sunsetBtn.classList.toggle('active', goldenHour);
       if (goldenHour) {
-        scene.background.setHex(0xf3c8a2);
-        scene.fog.color.setHex(0xf3c8a2);
-        sun.color.setHex(0xffb570);
-        sun.intensity = 2.7;
-        sun.position.set(-4.5, 2.4, 3.8);
+        scene.background.setHex(0xf1c29b);
+        scene.fog.color.setHex(0xf1c29b);
+        skyMat.uniforms.uTop.value.setHex(0x6c7ea8);
+        skyMat.uniforms.uHorizon.value.setHex(0xffcaa0);
+        skyMat.uniforms.uBottom.value.setHex(0xc48f6e);
+        sun.color.setHex(0xffb36b);
+        sun.intensity = 2.8;
+        sun.position.set(-4.5, 2.3, 3.8);
         hemi.color.setHex(0xffd7b5);
-        oceanMat.color.setHex(0x285673);
+        rimLight.color.setHex(0xffc9a3);
+        oceanMat.color.setHex(0x27516d);
         grainMat.uniforms.uTint.value.setHex(0xffdfb8);
         dustMat.uniforms.uTint.value.setHex(0xffd7ad);
       } else {
-        scene.background.setHex(0xc8e4f7);
-        scene.fog.color.setHex(0xc8e4f7);
+        scene.background.setHex(0xc2e1f5);
+        scene.fog.color.setHex(0xc8e3f4);
+        skyMat.uniforms.uTop.value.setHex(0x69aee0);
+        skyMat.uniforms.uHorizon.value.setHex(0xdceef9);
+        skyMat.uniforms.uBottom.value.setHex(0x98c2d4);
         sun.color.setHex(0xfff5e4);
-        sun.intensity = 2.35;
+        sun.intensity = 2.45;
         sun.position.set(3.8, 6.2, 3.2);
-        hemi.color.setHex(0xdff2ff);
-        oceanMat.color.setHex(0x2f7d94);
+        hemi.color.setHex(0xe4f4ff);
+        rimLight.color.setHex(0xaad9f5);
+        oceanMat.color.setHex(0x2c7a91);
         grainMat.uniforms.uTint.value.setHex(0xffffff);
         dustMat.uniforms.uTint.value.setHex(0xffffff);
       }
     };
 
-    // --- Main Animation & Sand Physics Loop ---
+    // --- Main Animation, Sand Deformation & Particle Loop ---
     const clock = new THREE.Clock();
-    const pawPosL = new THREE.Vector3(0.35, -0.02, -0.10);
-    const pawPosR = new THREE.Vector3(0.35, -0.02,  0.10);
     let elapsed = 0;
-    let grainAccL = 0, grainAccR = 0;
-    let clumpAccL = 0, clumpAccR = 0;
-    let dustAcc = 0;
+    let grainAccL = 0, grainAccR = 0, clumpAccL = 0, clumpAccR = 0, dustAcc = 0;
 
     function animate() {
       requestAnimationFrame(animate);
@@ -500,93 +918,70 @@
 
       const simDt = dt * Math.max(digSpeed, 0.0);
       if (mixer) mixer.update(simDt);
+      if (gltfRoot) gltfRoot.updateMatrixWorld(true);
+      updateTrackedBones();
 
-      // Gentle rolling ocean surf
       for (let i = 0; i < oceanPos.count; i++) {
-        const ox = oceanPos.getX(i);
-        const oz = oceanPos.getZ(i);
-        oceanPos.setY(i, oceanBaseY[i] + Math.sin(oz * 0.45 - elapsed * 1.6 + ox * 0.15) * 0.06);
+        const ox = oceanPos.getX(i), oz = oceanPos.getZ(i);
+        oceanPos.setY(i, oceanBaseY[i] + Math.sin(oz * 0.45 - elapsed * 1.6 + ox * 0.15) * 0.055);
       }
       oceanPos.needsUpdate = true;
 
-      // Track live paw bone positions in world space (fallback to crater coords)
-      if (pawBoneL) pawBoneL.getWorldPosition(pawPosL);
-      if (pawBoneR) pawBoneR.getWorldPosition(pawPosR);
-
-      // Sync emission directly with Winston's alternating left/right digging strokes
       let leftKick = 0, rightKick = 0;
-      const sandMult = sandModes[sandModeIdx].mult;
-      if (simDt > 0 && sandMult > 0) {
+      if (simDt > 0) {
         let u = (elapsed * 0.25) % 1.0;
         if (mainAction) {
           const dur = mainAction.getClip().duration || 4.0;
           u = (mainAction.time % dur) / dur;
         }
-        const isSniffing = u > 0.70 && u < 0.88;
-        if (!isSniffing) {
+        if (!(u > 0.70 && u < 0.88)) {
           const stroke = u * 10.0 * Math.PI * 2.0;
-          // Left paw sweeps backward when -cos(stroke) > 0; right paw is 180 deg opposite
           leftKick  = Math.pow(Math.max(0, -Math.cos(stroke)), 1.35);
           rightKick = Math.pow(Math.max(0,  Math.cos(stroke)), 1.35);
         }
+      }
 
-        // Accumulate & spawn fine sand grains (Blender +Y Left -> Three.js -Z; Right -> +Z)
-        grainAccL += 900 * leftKick  * sandMult * simDt;
-        grainAccR += 900 * rightKick * sandMult * simDt;
-        while (grainAccL >= 1) { emitGrain(pawPosL, -1, leftKick);  grainAccL -= 1; }
-        while (grainAccR >= 1) { emitGrain(pawPosR,  1, rightKick); grainAccR -= 1; }
+      if (sandSim.ready && simDt > 0) stepSandDeformation(simDt, leftKick, rightKick, false);
 
-        // Accumulate & spawn tumbling damp sand clumps
-        clumpAccL += 65 * leftKick  * sandMult * simDt;
-        clumpAccR += 65 * rightKick * sandMult * simDt;
-        while (clumpAccL >= 1) { emitClump(pawPosL, -1, leftKick);  clumpAccL -= 1; }
-        while (clumpAccR >= 1) { emitClump(pawPosR,  1, rightKick); clumpAccR -= 1; }
+      const sandMult = sandModes[sandModeIdx].mult;
+      if (simDt > 0 && sandMult > 0) {
+        const rateScale = isMobile() ? 0.72 : 1.0;
+        grainAccL += 900 * leftKick  * sandMult * rateScale * simDt;
+        grainAccR += 900 * rightKick * sandMult * rateScale * simDt;
+        while (grainAccL >= 1) { emitGrain(pawTipL, -1, leftKick);  grainAccL -= 1; }
+        while (grainAccR >= 1) { emitGrain(pawTipR,  1, rightKick); grainAccR -= 1; }
 
-        // Accumulate & spawn sunlit dust plumes
-        dustAcc += 22 * (leftKick + rightKick) * sandMult * simDt;
+        clumpAccL += 65 * leftKick  * sandMult * rateScale * simDt;
+        clumpAccR += 65 * rightKick * sandMult * rateScale * simDt;
+        while (clumpAccL >= 1) { emitClump(pawTipL, -1, leftKick);  clumpAccL -= 1; }
+        while (clumpAccR >= 1) { emitClump(pawTipR,  1, rightKick); clumpAccR -= 1; }
+
+        dustAcc += 22 * (leftKick + rightKick) * sandMult * rateScale * simDt;
         while (dustAcc >= 1) {
           const isLeft = leftKick >= rightKick;
-          emitDust(isLeft ? pawPosL : pawPosR, isLeft ? -1 : 1);
+          emitDust(isLeft ? pawTipL : pawTipR, isLeft ? -1 : 1);
           dustAcc -= 1;
         }
       }
 
-      // Step physics for all 3 sand layers (freezes cleanly on Pause for bullet-time inspection)
       if (simDt > 0) {
-        // 1. Fine Grains
         for (let i = 0; i < GRAIN_COUNT; i++) {
           const g = grains[i];
           if (!g.active) continue;
           g.age += simDt;
-          if (g.age >= g.life) {
-            g.active = false;
-            grainAlpha[i] = 0;
-            continue;
-          }
+          if (g.age >= g.life) { g.active = false; grainAlpha[i] = 0; continue; }
           g.vy -= 4.2 * simDt;
-          g.vx *= (1.0 - 0.55 * simDt);
-          g.vz *= (1.0 - 0.55 * simDt);
-          g.x += g.vx * simDt;
-          g.y += g.vy * simDt;
-          g.z += g.vz * simDt;
+          g.vx *= (1.0 - 0.55 * simDt); g.vz *= (1.0 - 0.55 * simDt);
+          g.x += g.vx * simDt; g.y += g.vy * simDt; g.z += g.vz * simDt;
 
-          const gy = beachGroundY(g.x, g.z) + 0.015;
+          const gy = beachGroundY(g.x, g.z) + 0.014;
           if (g.y < gy && g.vy < 0) {
             g.y = gy;
-            if (!g.bounced) {
-              g.bounced = true;
-              g.vy = -g.vy * 0.24;
-              g.vx *= 0.40;
-              g.vz *= 0.40;
-            } else {
-              g.vy = 0; g.vx *= 0.2; g.vz *= 0.2;
-            }
+            if (!g.bounced) { g.bounced = true; g.vy = -g.vy * 0.24; g.vx *= 0.40; g.vz *= 0.40; }
+            else { g.vy = 0; g.vx *= 0.2; g.vz *= 0.2; }
           }
-
           const t = g.age / g.life;
-          grainPos[i * 3]     = g.x;
-          grainPos[i * 3 + 1] = g.y;
-          grainPos[i * 3 + 2] = g.z;
+          grainPos[i * 3] = g.x; grainPos[i * 3 + 1] = g.y; grainPos[i * 3 + 2] = g.z;
           grainSize[i]  = g.baseSize * (1.0 - 0.35 * t);
           grainAlpha[i] = t < 0.08 ? (t / 0.08) : Math.max(0, 1.0 - Math.pow((t - 0.08) / 0.92, 1.8));
         }
@@ -594,41 +989,28 @@
         grainGeo.attributes.aSize.needsUpdate = true;
         grainGeo.attributes.aAlpha.needsUpdate = true;
 
-        // 2. Damp Sand Clumps
         for (let i = 0; i < CLUMP_COUNT; i++) {
           const c = clumps[i];
           if (!c.active) continue;
           c.age += simDt;
           if (c.age >= c.life) {
             c.active = false;
-            dummy.position.set(0, -10, 0);
-            dummy.scale.setScalar(0.0001);
-            dummy.updateMatrix();
+            dummy.position.set(0, -10, 0); dummy.scale.setScalar(0.0001); dummy.updateMatrix();
             clumpMesh.setMatrixAt(i, dummy.matrix);
             continue;
           }
           c.vy -= 4.6 * simDt;
-          c.x += c.vx * simDt;
-          c.y += c.vy * simDt;
-          c.z += c.vz * simDt;
-          c.rx += c.vrx * simDt;
-          c.ry += c.vry * simDt;
-          c.rz += c.vrz * simDt;
+          c.x += c.vx * simDt; c.y += c.vy * simDt; c.z += c.vz * simDt;
+          c.rx += c.vrx * simDt; c.ry += c.vry * simDt; c.rz += c.vrz * simDt;
 
           const gy = beachGroundY(c.x, c.z) + 0.012;
           if (c.y < gy && c.vy < 0) {
             c.y = gy;
             if (!c.bounced) {
-              c.bounced = true;
-              c.vy = -c.vy * 0.22;
-              c.vx *= 0.35;
-              c.vz *= 0.35;
+              c.bounced = true; c.vy = -c.vy * 0.22; c.vx *= 0.35; c.vz *= 0.35;
               c.vrx *= 0.3; c.vry *= 0.3; c.vrz *= 0.3;
-            } else {
-              c.vy = 0; c.vx *= 0.15; c.vz *= 0.15;
-            }
+            } else { c.vy = 0; c.vx *= 0.15; c.vz *= 0.15; }
           }
-
           const t = c.age / c.life;
           const shrink = t > 0.72 ? Math.max(0.001, 1.0 - (t - 0.72) / 0.28) : 1.0;
           dummy.position.set(c.x, c.y, c.z);
@@ -639,27 +1021,18 @@
         }
         clumpMesh.instanceMatrix.needsUpdate = true;
 
-        // 3. Soft Dust Plumes
         for (let i = 0; i < DUST_COUNT; i++) {
           const d = dusts[i];
           if (!d.active) continue;
           d.age += simDt;
-          if (d.age >= d.life) {
-            d.active = false;
-            dustAlpha[i] = 0;
-            continue;
-          }
+          if (d.age >= d.life) { d.active = false; dustAlpha[i] = 0; continue; }
           const t = d.age / d.life;
           d.vx *= (1.0 - 1.4 * simDt);
           d.vy = (d.vy - 0.18 * simDt) * (1.0 - 1.2 * simDt);
           d.vz *= (1.0 - 1.3 * simDt);
-          d.x += (d.vx - 0.08) * simDt; // light onshore breeze drift
-          d.y += d.vy * simDt;
-          d.z += d.vz * simDt;
+          d.x += (d.vx - 0.08) * simDt; d.y += d.vy * simDt; d.z += d.vz * simDt;
 
-          dustPos[i * 3]     = d.x;
-          dustPos[i * 3 + 1] = d.y;
-          dustPos[i * 3 + 2] = d.z;
+          dustPos[i * 3] = d.x; dustPos[i * 3 + 1] = d.y; dustPos[i * 3 + 2] = d.z;
           dustSize[i]  = d.startSize + (d.endSize - d.startSize) * Math.pow(t, 0.7);
           dustAlpha[i] = d.maxAlpha * Math.sin(t * Math.PI) * (1.0 - 0.35 * t);
         }
@@ -669,8 +1042,8 @@
       }
 
       if (camLerp) {
-        camera.position.lerp(camLerp.pos, 0.08);
-        controls.target.lerp(camLerp.target, 0.08);
+        camera.position.lerp(camLerp.pos, 0.09);
+        controls.target.lerp(camLerp.target, 0.09);
         if (camera.position.distanceTo(camLerp.pos) < 0.01) camLerp = null;
       }
 
@@ -680,6 +1053,7 @@
     animate();
 
     window.addEventListener('resize', () => {
+      camera.fov = isPortrait() ? 46 : 39;
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
